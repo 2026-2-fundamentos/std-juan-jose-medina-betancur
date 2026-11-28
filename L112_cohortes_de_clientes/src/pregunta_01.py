@@ -1,6 +1,19 @@
 import pandas as pd
 
 
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import seaborn as sns
+from matplotlib.ticker import PercentFormatter
+
+
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+INPUT_FILE = ACTIVITY_DIR / "data" / "sales.csv.gz"
+SUBMISSION_DIR = ACTIVITY_DIR / "submission"
+
+
 def build_cohort_analysis() -> pd.DataFrame:
     """
     Una tienda quiere saber si sus clientes vuelven a comprar después de su
@@ -44,4 +57,77 @@ def build_cohort_analysis() -> pd.DataFrame:
         ...
     """
 
-    raise NotImplementedError
+    dataframe = pd.read_csv(INPUT_FILE, compression="gzip")
+    dataframe["order_month"] = pd.to_datetime(
+        dataframe["OrderDate"],
+        errors="raise",
+    ).dt.to_period("M")
+    dataframe["cohort_month"] = dataframe.groupby("CustomerID")[
+        "order_month"
+    ].transform("min")
+    dataframe["period_index"] = (
+        (dataframe["order_month"].dt.year - dataframe["cohort_month"].dt.year)
+        * 12
+        + dataframe["order_month"].dt.month
+        - dataframe["cohort_month"].dt.month
+    )
+
+    cohort_sizes = dataframe.groupby("cohort_month")["CustomerID"].nunique()
+    retention = (
+        dataframe.groupby(["cohort_month", "period_index"])["CustomerID"]
+        .nunique()
+        .rename("active_customers")
+        .reset_index()
+        .sort_values(["cohort_month", "period_index"])
+        .reset_index(drop=True)
+    )
+    retention["cohort_size"] = retention["cohort_month"].map(cohort_sizes)
+    retention["retention_rate"] = (
+        retention["active_customers"] / retention["cohort_size"]
+    )
+    retention["cohort_month"] = retention["cohort_month"].astype(str)
+    retention = retention[
+        [
+            "cohort_month",
+            "period_index",
+            "active_customers",
+            "cohort_size",
+            "retention_rate",
+        ]
+    ]
+
+    SUBMISSION_DIR.mkdir(parents=True, exist_ok=True)
+    retention.to_csv(SUBMISSION_DIR / "cohort_retention.csv", index=False)
+
+    heatmap_data = retention.pivot(
+        index="cohort_month",
+        columns="period_index",
+        values="retention_rate",
+    ).sort_index()
+    figure, axis = plt.subplots(
+        figsize=(max(8, len(heatmap_data.columns) * 1.15), 5)
+    )
+    sns.heatmap(
+        heatmap_data,
+        annot=True,
+        fmt=".0%",
+        mask=heatmap_data.isna(),
+        vmin=0,
+        vmax=1,
+        cmap="YlGnBu",
+        linewidths=0.5,
+        cbar_kws={"format": PercentFormatter(1)},
+        ax=axis,
+    )
+    axis.set_title("Retención de clientes por cohorte")
+    axis.set_xlabel("Meses desde la primera compra")
+    axis.set_ylabel("Cohorte de primera compra")
+    figure.tight_layout()
+    figure.savefig(
+        SUBMISSION_DIR / "cohort_retention_heatmap.png",
+        bbox_inches="tight",
+        dpi=150,
+    )
+    plt.close(figure)
+
+    return retention
