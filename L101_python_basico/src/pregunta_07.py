@@ -1,3 +1,6 @@
+from ._data import read_records
+
+
 def pregunta_07():
     """
     Para cada valor distinto de la segunda columna (`value`), construya la
@@ -11,4 +14,7 @@ def pregunta_07():
         [(0, ["C"]), (1, ["E", "B", "E"]), (2, ["A", "E"]), ...]
     """
 
-    raise NotImplementedError
+    letters_by_value = {}
+    for record in read_records():
+        letters_by_value.setdefault(record.value, []).append(record.letter)
+    return [(value, letters_by_value[value]) for value in sorted(letters_by_value)]

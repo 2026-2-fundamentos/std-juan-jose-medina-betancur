@@ -1,3 +1,6 @@
+from ._data import read_records
+
+
 def pregunta_08():
     """
     Repita la pregunta 7, pero ahora cada lista de letras debe contener cada
@@ -9,4 +12,10 @@ def pregunta_08():
         [(0, ["C"]), (1, ["B", "E"]), (2, ["A", "E"]), ...]
     """
 
-    raise NotImplementedError
+    letters_by_value = {}
+    for record in read_records():
+        letters_by_value.setdefault(record.value, set()).add(record.letter)
+    return [
+        (value, sorted(letters_by_value[value]))
+        for value in sorted(letters_by_value)
+    ]

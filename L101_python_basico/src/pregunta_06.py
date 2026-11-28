@@ -1,3 +1,6 @@
+from ._data import read_records
+
+
 def pregunta_06():
     """
     La quinta columna (`metrics`) contiene pares `clave:valor` separados por
@@ -13,4 +16,12 @@ def pregunta_06():
         [("aaa", 1, 9), ("bbb", 1, 9), ...]
     """
 
-    raise NotImplementedError
+    ranges = {}
+    for record in read_records():
+        for key, value in record.metrics:
+            if key not in ranges:
+                ranges[key] = [value, value]
+            else:
+                ranges[key][0] = min(ranges[key][0], value)
+                ranges[key][1] = max(ranges[key][1], value)
+    return [(key, *ranges[key]) for key in sorted(ranges)]

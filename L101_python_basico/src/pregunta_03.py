@@ -1,3 +1,8 @@
+from collections import defaultdict
+
+from ._data import read_records
+
+
 def pregunta_03():
     """
     Sume los valores de la segunda columna (`value`) para cada letra de la
@@ -9,4 +14,7 @@ def pregunta_03():
         [("A", 53), ("B", 36), ("C", 27), ...]
     """
 
-    raise NotImplementedError
+    totals = defaultdict(int)
+    for record in read_records():
+        totals[record.letter] += record.value
+    return sorted(totals.items())

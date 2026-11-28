@@ -1,3 +1,8 @@
+from collections import defaultdict
+
+from ._data import read_records
+
+
 def pregunta_11():
     """
     La cuarta columna (`codes`) contiene letras minúsculas separadas por
@@ -10,4 +15,8 @@ def pregunta_11():
         {"a": 122, "b": 49, "c": 91, ...}
     """
 
-    raise NotImplementedError
+    totals = defaultdict(int)
+    for record in read_records():
+        for code in set(record.codes):
+            totals[code] += record.value
+    return dict(sorted(totals.items()))
