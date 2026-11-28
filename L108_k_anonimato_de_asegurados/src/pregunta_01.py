@@ -1,3 +1,46 @@
+import json
+from pathlib import Path
+
+import pandas as pd
+
+
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+INPUT_FILE = ACTIVITY_DIR / "data" / "insurance.csv.gz"
+SUBMISSION_DIR = ACTIVITY_DIR / "submission"
+K_ANONYMITY = 5
+
+
+def _evaluate_scheme(dataframe, quasi_identifiers):
+    grouped = dataframe.groupby(
+        quasi_identifiers,
+        dropna=False,
+        observed=True,
+    )
+    group_sizes = grouped.size()
+    published_group_sizes = group_sizes[group_sizes >= K_ANONYMITY]
+    smoker_diversity = grouped["smoker"].nunique().reindex(
+        published_group_sizes.index
+    )
+    classes_without_diversity = smoker_diversity.eq(1)
+    published_mask = grouped["smoker"].transform("size") >= K_ANONYMITY
+
+    report = {
+        "quasi_identifiers": quasi_identifiers,
+        "equivalence_classes": int(len(group_sizes)),
+        "k_before_suppression": int(group_sizes.min()),
+        "suppressed_records": int(group_sizes[group_sizes < K_ANONYMITY].sum()),
+        "published_records": int(published_group_sizes.sum()),
+        "published_classes": int(len(published_group_sizes)),
+        "classes_without_smoker_diversity": int(
+            classes_without_diversity.sum()
+        ),
+        "records_without_smoker_diversity": int(
+            published_group_sizes[classes_without_diversity].sum()
+        ),
+    }
+    return report, dataframe.loc[published_mask]
+
+
 def pregunta_01():
     """
     Una aseguradora quiere publicar datos de sus afiliados para que un grupo
@@ -80,4 +123,79 @@ def pregunta_01():
         }
     """
 
-    raise NotImplementedError
+    dataframe = pd.read_csv(INPUT_FILE, compression="gzip")
+    dataframe["age_group"] = pd.cut(
+        dataframe["age"],
+        bins=[18, 30, 40, 50, 65],
+        labels=["18-29", "30-39", "40-49", "50-64"],
+        right=False,
+    )
+    dataframe["bmi_group"] = pd.cut(
+        dataframe["bmi"],
+        bins=[float("-inf"), 18.5, 25, 30, float("inf")],
+        labels=["bajo peso", "normal", "sobrepeso", "obesidad"],
+        right=False,
+    )
+    dataframe["children_group"] = pd.cut(
+        dataframe["children"],
+        bins=[-1, 0, 2, float("inf")],
+        labels=["0", "1-2", "3+"],
+    )
+
+    original_quasi_identifiers = ["age", "sex", "bmi", "children", "region"]
+    original_group_sizes = dataframe.groupby(
+        original_quasi_identifiers,
+        dropna=False,
+        observed=True,
+    ).size()
+
+    scheme_identifiers = {
+        "with_children": [
+            "age_group",
+            "sex",
+            "bmi_group",
+            "children_group",
+            "region",
+        ],
+        "without_children": ["age_group", "sex", "bmi_group", "region"],
+    }
+    schemes = {}
+    published_datasets = {}
+    for scheme_name, quasi_identifiers in scheme_identifiers.items():
+        schemes[scheme_name], published_datasets[scheme_name] = _evaluate_scheme(
+            dataframe,
+            quasi_identifiers,
+        )
+
+    selected_scheme = min(
+        schemes,
+        key=lambda name: schemes[name]["suppressed_records"],
+    )
+    selected_identifiers = scheme_identifiers[selected_scheme]
+    published = published_datasets[selected_scheme][
+        selected_identifiers + ["smoker", "charges"]
+    ]
+
+    report = {
+        "original_k": int(original_group_sizes.min()),
+        "original_unique_records": int(original_group_sizes.eq(1).sum()),
+        "schemes": schemes,
+        "selected_scheme": selected_scheme,
+        "mean_charges_original": float(dataframe["charges"].mean()),
+        "mean_charges_published": float(published["charges"].mean()),
+        "smoker_rate_original": float(dataframe["smoker"].eq("yes").mean()),
+        "smoker_rate_published": float(published["smoker"].eq("yes").mean()),
+    }
+
+    SUBMISSION_DIR.mkdir(parents=True, exist_ok=True)
+    with (SUBMISSION_DIR / "privacy_report.json").open(
+        "w",
+        encoding="utf-8",
+    ) as report_file:
+        json.dump(report, report_file, indent=2)
+    published.to_csv(
+        SUBMISSION_DIR / "insurance_published.csv",
+        index=False,
+    )
+
+    return report
