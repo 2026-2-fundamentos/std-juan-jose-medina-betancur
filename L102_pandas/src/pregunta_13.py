@@ -1,3 +1,6 @@
+from ._data import read_table
+
+
 def pregunta_13():
     """
     Combine las tablas `data/tbl0.tsv` y `data/tbl2.tsv` usando la columna
@@ -15,4 +18,8 @@ def pregunta_13():
         ...
     """
 
-    raise NotImplementedError
+    table = read_table("tbl0.tsv").merge(
+        read_table("tbl2.tsv")[["c0", "c5b"]],
+        on="c0",
+    )
+    return table.groupby("c1")["c5b"].sum().sort_index()
